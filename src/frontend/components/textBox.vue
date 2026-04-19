@@ -2,7 +2,30 @@
   import {mapGetters} from 'vuex'
   export default {
     computed: {
-      ...mapGetters(['currentSession'])
+      ...mapGetters(['currentSession', 'isCurrentSessionCommunity', 'onlineUsers', 'me']),
+      
+      filteredUsers() {
+        if (!this.userSelectorFilter) {
+          return this.onlineUsers
+        }
+        return this.onlineUsers.filter(user => 
+          user.loginName.toLowerCase().includes(this.userSelectorFilter.toLowerCase()) ||
+          (user.name && user.name.toLowerCase().includes(this.userSelectorFilter.toLowerCase()))
+        )
+      },
+      
+      displayPlaceholder() {
+        if (this.isTopicMode) {
+          return '请输入主题内容...'
+        }
+        if (this.isBarrageMode) {
+          return '输入弹幕内容...'
+        }
+        if (this.isCurrentSessionCommunity) {
+          return '按 Enter 发送社群消息，@用户名 可以提醒对方'
+        }
+        return '按 Enter 发送，Shift+Enter 换行'
+      }
     },
     data(){
       return {
@@ -11,7 +34,11 @@
         isBold: false,
         isItalic: false,
         isBarrageMode: false,
+        isTopicMode: false,
+        topicTitle: '',
         currentColor: '#000000',
+        showUserSelector: false,
+        userSelectorFilter: '',
         colorOptions: [
           { name: '黑色', value: '#000000' },
           { name: '红色', value: '#ff0000' },
@@ -95,6 +122,7 @@
       },
       clearContent() {
         this.$refs.editor.innerHTML = '';
+        this.topicTitle = '';
       },
       insertLink(e) {
         e.preventDefault();
@@ -126,20 +154,68 @@
       toggleBarrageMode(e) {
         e.preventDefault();
         this.isBarrageMode = !this.isBarrageMode;
+        if (this.isBarrageMode) {
+          this.isTopicMode = false;
+        }
+      },
+      toggleTopicMode(e) {
+        e.preventDefault();
+        this.isTopicMode = !this.isTopicMode;
+        if (this.isTopicMode) {
+          this.isBarrageMode = false;
+        }
+      },
+      openUserSelector(e) {
+        e.preventDefault();
+        this.saveSelection();
+        this.showUserSelector = !this.showUserSelector;
+        this.userSelectorFilter = '';
+      },
+      selectUser(user) {
+        this.$refs.editor.focus();
+        this.restoreSelection();
+        document.execCommand('insertText', false, '@' + user.loginName + ' ');
+        this.saveSelection();
+        this.showUserSelector = false;
       },
       sendMessage() {
         const content = this.getHtmlContent().trim();
         const plainText = this.getPlainText();
-        if (content.length && content !== '<br>') {
-          if (this.isBarrageMode) {
-            if (plainText) {
-              this.$store.dispatch('sendBarrage', plainText);
-            }
-          } else {
-            this.$store.dispatch('sendMsg', content);
+        
+        if (!content.length || content === '<br>') {
+          return;
+        }
+        
+        if (this.isTopicMode) {
+          if (!this.topicTitle.trim()) {
+            alert('请输入主题标题');
+            return;
+          }
+          this.$store.dispatch('sendTopic', {
+            title: this.topicTitle.trim(),
+            content: content
+          });
+          this.clearContent();
+          this.isTopicMode = false;
+          return;
+        }
+        
+        if (this.isBarrageMode) {
+          if (plainText) {
+            this.$store.dispatch('sendBarrage', plainText);
           }
           this.clearContent();
+          return;
         }
+        
+        if (this.isCurrentSessionCommunity) {
+          this.$store.dispatch('sendCommunityMsg', content);
+          this.clearContent();
+          return;
+        }
+        
+        this.$store.dispatch('sendMsg', content);
+        this.clearContent();
       },
       onKeyup (e) {
         if (e.keyCode === 13 && !e.shiftKey) {
@@ -162,6 +238,9 @@
         }
         if (this.showColorPicker && !e.target.closest('.color-picker-wrapper')) {
           this.showColorPicker = false;
+        }
+        if (this.showUserSelector && !e.target.closest('.user-selector-wrapper')) {
+          this.showUserSelector = false;
         }
       }
     },
@@ -237,6 +316,56 @@
       >
         🖼️
       </button>
+      
+      <button 
+        v-if="isCurrentSessionCommunity"
+        type="button"
+        class="toolbar-btn" 
+        :class="{ active: isTopicMode }"
+        @mousedown="toggleTopicMode"
+        :disabled="!currentSession"
+        title="发布主题"
+      >
+        📝
+      </button>
+      
+      <div v-if="isCurrentSessionCommunity" class="user-selector-wrapper">
+        <button 
+          type="button"
+          class="toolbar-btn" 
+          @mousedown="openUserSelector"
+          :disabled="!currentSession"
+          title="@用户"
+        >
+          @
+        </button>
+        <div v-if="showUserSelector" class="user-selector" @mousedown.stop>
+          <div class="user-selector-header">
+            <input 
+              type="text" 
+              v-model="userSelectorFilter" 
+              placeholder="搜索用户..."
+              class="user-search-input"
+              @mousedown.stop
+            />
+          </div>
+          <div class="user-list-dropdown">
+            <div 
+              v-for="user in filteredUsers"
+              :key="user.loginName"
+              class="user-dropdown-item"
+              @click="selectUser(user)"
+            >
+              <img class="user-dropdown-avatar" :src="user.img" />
+              <span class="user-dropdown-name">{{ user.name || user.loginName }}</span>
+            </div>
+            <div v-if="filteredUsers.length === 0" class="user-dropdown-empty">
+              没有找到匹配的用户
+            </div>
+          </div>
+        </div>
+      </div>
+      
       <button 
         type="button"
         class="toolbar-btn" 
@@ -251,19 +380,29 @@
       <button 
         type="button"
         class="send-btn" 
-        :class="{ barrage: isBarrageMode }"
+        :class="{ barrage: isBarrageMode, topic: isTopicMode }"
         @click="sendMessage"
         :disabled="!currentSession"
       >
-        {{ isBarrageMode ? '发送弹幕' : '发送' }}
+        {{ isTopicMode ? '发布主题' : (isBarrageMode ? '发送弹幕' : '发送') }}
       </button>
     </div>
+    
+    <div v-if="isTopicMode" class="topic-title-container">
+      <input 
+        type="text" 
+        v-model="topicTitle" 
+        placeholder="请输入主题标题..."
+        class="topic-title-input"
+      />
+    </div>
+    
     <div 
       ref="editor"
       class="editor"
       :class="{ disabled: !currentSession }"
       contenteditable="true"
-      placeholder="按 Enter 发送，Shift+Enter 换行"
+      :placeholder="displayPlaceholder"
       @keyup="onKeyup"
       @click="onEditorClick"
       @mouseup="onEditorClick"
@@ -278,6 +417,10 @@
     display: flex;
     flex-direction: column;
     background-color: #fff;
+    
+    &.has-topic-title {
+      height: 190px;
+    }
 
     .toolbar {
       display: flex;
@@ -378,6 +521,80 @@
           }
         }
       }
+      
+      .user-selector-wrapper {
+        position: relative;
+        
+        .user-selector {
+          position: absolute;
+          top: 100%;
+          left: 0;
+          margin-top: 4px;
+          background: #fff;
+          border: 1px solid #ddd;
+          border-radius: 4px;
+          box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+          z-index: 9999;
+          width: 200px;
+          max-height: 300px;
+          display: flex;
+          flex-direction: column;
+          
+          .user-selector-header {
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+            
+            .user-search-input {
+              width: 100%;
+              padding: 6px 8px;
+              border: 1px solid #ddd;
+              border-radius: 3px;
+              font-size: 12px;
+              outline: none;
+              
+              &:focus {
+                border-color: #19beaa;
+              }
+            }
+          }
+          
+          .user-list-dropdown {
+            max-height: 200px;
+            overflow-y: auto;
+            
+            .user-dropdown-item {
+              display: flex;
+              align-items: center;
+              padding: 8px 12px;
+              cursor: pointer;
+              transition: background-color 0.15s;
+              
+              &:hover {
+                background-color: #f5f5f5;
+              }
+              
+              .user-dropdown-avatar {
+                width: 24px;
+                height: 24px;
+                border-radius: 3px;
+                margin-right: 8px;
+              }
+              
+              .user-dropdown-name {
+                font-size: 12px;
+                color: #333;
+              }
+            }
+            
+            .user-dropdown-empty {
+              padding: 16px;
+              text-align: center;
+              font-size: 12px;
+              color: #999;
+            }
+          }
+        }
+      }
 
       .toolbar-spacer {
         flex: 1;
@@ -416,6 +633,41 @@
           &:active:not(:disabled) {
             background-color: #a93226;
           }
+        }
+        
+        &.topic {
+          background-color: #3498db;
+
+          &:hover:not(:disabled) {
+            background-color: #2980b9;
+          }
+
+          &:active:not(:disabled) {
+            background-color: #1f618d;
+          }
+        }
+      }
+    }
+    
+    .topic-title-container {
+      padding: 8px 12px;
+      border-bottom: 1px solid #eee;
+      background-color: #fafafa;
+      
+      .topic-title-input {
+        width: 100%;
+        padding: 8px 12px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        font-size: 13px;
+        outline: none;
+        
+        &:focus {
+          border-color: #19beaa;
+        }
+        
+        &::placeholder {
+          color: #999;
         }
       }
     }
