@@ -370,7 +370,6 @@ const store = new Vuex.Store({
         }
 
       state.communityMessages.push(message)
-      state.communitySession.messages.push(message)
       
       let session = {}
       copyProperties(session, state.communitySession)

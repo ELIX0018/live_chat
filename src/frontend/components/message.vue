@@ -115,7 +115,7 @@
           <div class="topic-title">{{ item.title }}</div>
           <div class="topic-content" v-html="formatContent(item.content)"></div>
           <div class="topic-footer">
-            <span class="reply-count">{{ item.replyCount || 0 }} 条回复</span>
+            <span class="reply-count">{{ item.replies ? item.replies.length : 0 }} 条回复</span>
           </div>
         </div>
         
