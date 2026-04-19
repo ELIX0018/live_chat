@@ -212,9 +212,8 @@ function onReceiveCommunityMsg(message) {
 }
 
 function onReceiveTopic(topic) {
-  if (topic.from !== store.state.me.loginName) {
-    store.commit('appendTopic', topic)
-  }
+  topic.self = (topic.from === store.state.me.loginName)
+  store.commit('appendTopic', topic)
 }
 
 function onReceiveTopicReply(reply) {

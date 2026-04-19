@@ -247,11 +247,20 @@ const store = new Vuex.Store({
     
     setTopics(state, topics) {
       state.topics = topics
+      if (topics && topics.length > 0) {
+        topics.forEach(topic => {
+          topic.self = (topic.from === state.me.loginName)
+        })
+      }
     },
     
     appendTopic(state, topic) {
       state.topics.unshift(topic)
-      state.unreadTopicsCount++
+      state.communitySession.messages.push(topic)
+      
+      if (!state.currentSession || !state.currentSession.isCommunity) {
+        state.unreadTopicsCount++
+      }
     },
     
     setCurrentTopic(state, topic) {
@@ -278,10 +287,6 @@ const store = new Vuex.Store({
       if (topic) {
         if (!topic.replies) topic.replies = []
         topic.replies.push(reply)
-        if (state.currentTopic && state.currentTopic.id === topicId) {
-          if (!state.currentTopic.replies) state.currentTopic.replies = []
-          state.currentTopic.replies.push(reply)
-        }
       }
     },
     
