@@ -48,6 +48,44 @@ var setStore = {
   room: []
 }
 
+var communityMessages = []
+var topics = []
+var nextTopicId = 1
+
+function getOnlineLoginNames() {
+  var result = []
+  for (var key in loginNameMapSocket) {
+    if (key.startsWith(namePrefix)) {
+      result.push(key.substring(namePrefix.length))
+    }
+  }
+  return result
+}
+
+function extractMentions(content) {
+  var mentionPattern = /@(\w+)/g
+  var mentions = []
+  var match
+  while ((match = mentionPattern.exec(content)) !== null) {
+    if (mentions.indexOf(match[1]) === -1) {
+      mentions.push(match[1])
+    }
+  }
+  return mentions
+}
+
+function notifyMentionedUsers(mentions, message) {
+  var onlineUsers = getOnlineLoginNames()
+  mentions.forEach(function(loginName) {
+    if (onlineUsers.indexOf(loginName) !== -1) {
+      var targetSocket = loginNameMapSocket[namePrefix + loginName]
+      if (targetSocket) {
+        targetSocket.emit('receiveMention', message)
+      }
+    }
+  })
+}
+
 var redisClient = {
   hgetall: function (key, callback) {
     var data = hashStore[key] || null
@@ -112,6 +150,13 @@ function onConnect(socket) {
   socket.on('read', onRead.bind(socket))
   socket.on('updateUserInfo', onUpdateUserInfo.bind(socket))
   socket.on('disconnect', onDisconnected.bind(socket))
+  
+  socket.on('sendCommunityMsg', onSendCommunityMsg.bind(socket))
+  socket.on('sendTopic', onSendTopic.bind(socket))
+  socket.on('sendTopicReply', onSendTopicReply.bind(socket))
+  socket.on('getCommunityMessages', onGetCommunityMessages.bind(socket))
+  socket.on('getTopics', onGetTopics.bind(socket))
+  socket.on('getTopicDetail', onGetTopicDetail.bind(socket))
 }
 
 //广播弹幕
@@ -446,6 +491,147 @@ function onUpdateUserInfo(userInfo) {
       }
     }).bind(this))
   }).bind(this))
+}
+
+function onSendCommunityMsg(message) {
+  var now = new Date()
+  var fromUserInfo = buildUserInfo(message.from)
+  var mentions = extractMentions(message.content)
+  
+  var communityMessage = {
+    id: message.id,
+    from: message.from,
+    fromName: fromUserInfo ? fromUserInfo.name || message.from : message.from,
+    fromImg: fromUserInfo ? fromUserInfo.img : defaultPhoto,
+    content: message.content,
+    date: now,
+    mentions: mentions,
+    type: 'community'
+  }
+  
+  communityMessages.push(communityMessage)
+  
+  io.emit('receiveCommunityMsg', communityMessage)
+  
+  if (mentions.length > 0) {
+    notifyMentionedUsers(mentions, communityMessage)
+  }
+}
+
+function onSendTopic(message) {
+  var now = new Date()
+  var fromUserInfo = buildUserInfo(message.from)
+  var mentions = extractMentions(message.content)
+  
+  var topic = {
+    id: nextTopicId++,
+    from: message.from,
+    fromName: fromUserInfo ? fromUserInfo.name || message.from : message.from,
+    fromImg: fromUserInfo ? fromUserInfo.img : defaultPhoto,
+    title: message.title,
+    content: message.content,
+    date: now,
+    mentions: mentions,
+    replies: [],
+    type: 'topic'
+  }
+  
+  topics.unshift(topic)
+  
+  io.emit('receiveTopic', topic)
+  
+  if (mentions.length > 0) {
+    notifyMentionedUsers(mentions, topic)
+  }
+}
+
+function onSendTopicReply(message) {
+  var now = new Date()
+  var fromUserInfo = buildUserInfo(message.from)
+  var mentions = extractMentions(message.content)
+  
+  var topicId = message.topicId
+  var topic = null
+  
+  for (var i = 0; i < topics.length; i++) {
+    if (topics[i].id === topicId) {
+      topic = topics[i]
+      break
+    }
+  }
+  
+  if (!topic) {
+    return
+  }
+  
+  var reply = {
+    id: message.id,
+    from: message.from,
+    fromName: fromUserInfo ? fromUserInfo.name || message.from : message.from,
+    fromImg: fromUserInfo ? fromUserInfo.img : defaultPhoto,
+    content: message.content,
+    date: now,
+    mentions: mentions
+  }
+  
+  topic.replies.push(reply)
+  
+  var replyWithTopic = {
+    ...reply,
+    topicId: topicId,
+    topicTitle: topic.title
+  }
+  
+  io.emit('receiveTopicReply', replyWithTopic)
+  
+  if (mentions.length > 0) {
+    notifyMentionedUsers(mentions, replyWithTopic)
+  }
+}
+
+function onGetCommunityMessages() {
+  this.emit('communityMessages', communityMessages.slice(-50))
+}
+
+function onGetTopics() {
+  this.emit('topicsList', topics.map(function(topic) {
+    return {
+      id: topic.id,
+      from: topic.from,
+      fromName: topic.fromName,
+      fromImg: topic.fromImg,
+      title: topic.title,
+      content: topic.content,
+      date: topic.date,
+      replyCount: topic.replies.length,
+      type: 'topic'
+    }
+  }))
+}
+
+function onGetTopicDetail(message) {
+  var topicId = message.topicId
+  var topic = null
+  
+  for (var i = 0; i < topics.length; i++) {
+    if (topics[i].id === topicId) {
+      topic = topics[i]
+      break
+    }
+  }
+  
+  if (topic) {
+    this.emit('topicDetail', {
+      id: topic.id,
+      from: topic.from,
+      fromName: topic.fromName,
+      fromImg: topic.fromImg,
+      title: topic.title,
+      content: topic.content,
+      date: topic.date,
+      replies: topic.replies
+    })
+  }
 }
 
 http.listen(3000, function () {
