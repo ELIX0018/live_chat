@@ -115,7 +115,21 @@
         this.showColorPicker = !this.showColorPicker;
       },
       getHtmlContent() {
-        return this.$refs.editor.innerHTML;
+        let html = this.$refs.editor.innerHTML;
+        
+        html = html.replace(/<div><br><\/div>/gi, '<br>');
+        
+        html = html.replace(/<div>([^<]*)<\/div>/gi, function(match, content) {
+          if (content === '' || content === '<br>') {
+            return match;
+          }
+          if (content.match(/<(b|i|u|strong|em|span|a|img)[\s>]/i)) {
+            return match;
+          }
+          return content;
+        });
+        
+        return html;
       },
       getPlainText() {
         return this.$refs.editor.innerText.trim();
