@@ -3,15 +3,23 @@
   import {mapMutations} from 'vuex'
   export default{
     computed: {
-      ...mapGetters(['onlineUsers'])
+      ...mapGetters(['onlineUsers', 'communitySession', 'unreadCommunityCount', 'currentSession'])
     },
     methods: {
-      ...mapMutations(['setCurrentSession', 'showProfile']),
+      ...mapMutations(['setCurrentSession', 'showProfile', 'resetUnreadCommunity']),
       onUserClick(item) {
-        this.setCurrentSession(item)
+        if (item.isCommunity) {
+          this.setCurrentSession(item)
+          this.resetUnreadCommunity()
+        } else {
+          this.setCurrentSession(item)
+        }
       },
       onAvatarClick(e, item) {
         e.stopPropagation()
+        if (item.isCommunity) {
+          return
+        }
         this.showProfile({
           user: item,
           isEditing: false
@@ -19,6 +27,9 @@
       },
       displayName(user) {
         return user.name || user.loginName
+      },
+      isCommunityActive() {
+        return this.currentSession && this.currentSession.isCommunity
       }
     },
     filters: {
@@ -34,11 +45,20 @@
 <template>
   <div class="user-list-panel">
     <div class="panel-header">
-      <span>当前在线用户</span>
-      <span class="user-count">{{ onlineUsers.length }}人</span>
+      <span>社群与在线用户</span>
+      <span class="user-count">{{ onlineUsers.length }}人在线</span>
     </div>
     <ul class="user-list">
-      <li v-for="item in onlineUsers" :key="item.loginName" @click="onUserClick(item)">
+      <li class="community-item" 
+          :class="{ active: isCommunityActive() }"
+          @click="onUserClick(communitySession)">
+        <img class="avatar community-avatar" :src="communitySession.img"/>
+        <span class="user-name">{{displayName(communitySession) | truncateStr}}</span>
+        <span class="unread-badge" v-if="unreadCommunityCount">{{unreadCommunityCount}}</span>
+      </li>
+      <li v-for="item in onlineUsers" :key="item.loginName" 
+          :class="{ active: currentSession && currentSession.loginName === item.loginName }"
+          @click="onUserClick(item)">
         <img class="avatar" :src="item.img" @click="onAvatarClick($event, item)"/>
         <span class="user-name">{{displayName(item) | truncateStr}}</span>
         <span class="unread-badge" v-if="item.notReadMsgCount">{{item.notReadMsgCount}}</span>
@@ -70,7 +90,7 @@
     }
 
     .user-list {
-      max-height: 200px;
+      max-height: 250px;
       overflow-y: auto;
 
       li {
@@ -85,6 +105,10 @@
         &:hover {
           background-color: rgba(255, 255, 255, 0.05);
         }
+        
+        &.active {
+          background-color: rgba(25, 190, 170, 0.3);
+        }
 
         .avatar {
           width: 28px;
@@ -96,6 +120,14 @@
 
           &:hover {
             transform: scale(1.15);
+          }
+          
+          &.community-avatar {
+            cursor: default;
+            
+            &:hover {
+              transform: none;
+            }
           }
         }
 
@@ -120,6 +152,17 @@
           color: #fff;
           border-radius: 9px;
           margin-left: 5px;
+        }
+      }
+      
+      .community-item {
+        border-bottom: solid 1px #3a3a3a;
+        padding-bottom: 10px;
+        margin-bottom: 8px;
+        
+        .user-name {
+          color: #19beaa;
+          font-weight: bold;
         }
       }
     }
