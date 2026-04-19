@@ -182,7 +182,9 @@
       line-height: 2.5;
       font-size: 12px;
       text-align: left;
-      word-break: break-all;
+      white-space: pre-wrap;
+      word-break: normal;
+      overflow-wrap: break-word;
       background-color: #fafafa;
       border-radius: 4px;
 
