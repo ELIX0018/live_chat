@@ -34,7 +34,24 @@ const store = new Vuex.Store({
     barrageContainer: null,
     showUserProfile: false,
     profileUser: null,
-    isEditingProfile: false
+    isEditingProfile: false,
+    
+    communityMessages: [],
+    topics: [],
+    currentTopic: null,
+    showTopicDetail: false,
+    communitySession: {
+      loginName: '__community__',
+      name: '社群',
+      img: '/static/images/2.png',
+      messages: [],
+      isCommunity: true
+    },
+    unreadCommunityCount: 0,
+    unreadTopicsCount: 0,
+    mentionedMessages: [],
+    showMentionNotification: false,
+    currentMention: null
   },
   getters: {
     client: ({client}) => client,
@@ -46,7 +63,29 @@ const store = new Vuex.Store({
     currentSession: ({currentSession}) => currentSession,
     showUserProfile: ({showUserProfile}) => showUserProfile,
     profileUser: ({profileUser}) => profileUser,
-    isEditingProfile: ({isEditingProfile}) => isEditingProfile
+    isEditingProfile: ({isEditingProfile}) => isEditingProfile,
+    
+    communityMessages: ({communityMessages}) => communityMessages,
+    topics: ({topics}) => topics,
+    currentTopic: ({currentTopic}) => currentTopic,
+    showTopicDetail: ({showTopicDetail}) => showTopicDetail,
+    communitySession: ({communitySession}) => communitySession,
+    unreadCommunityCount: ({unreadCommunityCount}) => unreadCommunityCount,
+    unreadTopicsCount: ({unreadTopicsCount}) => unreadTopicsCount,
+    mentionedMessages: ({mentionedMessages}) => mentionedMessages,
+    showMentionNotification: ({showMentionNotification}) => showMentionNotification,
+    currentMention: ({currentMention}) => currentMention,
+    
+    isCurrentSessionCommunity: ({currentSession}) => currentSession && currentSession.isCommunity,
+    allUsersWithCommunity: ({users, communitySession, me}) => {
+      let result = [communitySession]
+      if (me) {
+        result = result.concat(users.filter(u => u.loginName !== me.loginName))
+      } else {
+        result = result.concat(users)
+      }
+      return result
+    }
   },
   mutations: {
     //初始化会话记录
@@ -76,6 +115,11 @@ const store = new Vuex.Store({
     },
     //设置当前会话
     setCurrentSession (state, session) {
+      if (session.isCommunity) {
+        state.currentSession = state.communitySession
+        return
+      }
+      
       if (!session.messages) session.messages = []
       let exitSession = findSession(session.loginName)
       if (exitSession) {
@@ -185,6 +229,87 @@ const store = new Vuex.Store({
       animate(barrage, "left", state.barrageContainer.offsetWidth + barrage.offsetWidth, speed, function () {
         barrage.parentNode.removeChild(barrage);
       })
+    },
+    
+    setCommunityMessages(state, messages) {
+      state.communityMessages = messages
+      state.communitySession.messages = messages
+    },
+    
+    appendCommunityMessage(state, message) {
+      state.communityMessages.push(message)
+      state.communitySession.messages.push(message)
+      
+      if (!state.currentSession || !state.currentSession.isCommunity) {
+        state.unreadCommunityCount++
+      }
+    },
+    
+    setTopics(state, topics) {
+      state.topics = topics
+      if (topics && topics.length > 0) {
+        topics.forEach(topic => {
+          topic.self = (topic.from === state.me.loginName)
+        })
+      }
+    },
+    
+    appendTopic(state, topic) {
+      state.topics.unshift(topic)
+      state.communitySession.messages.push(topic)
+      
+      if (!state.currentSession || !state.currentSession.isCommunity) {
+        state.unreadTopicsCount++
+      }
+    },
+    
+    setCurrentTopic(state, topic) {
+      state.currentTopic = topic
+    },
+    
+    showTopicDetail(state, topicId) {
+      state.showTopicDetail = true
+      if (topicId) {
+        const topic = state.topics.find(t => t.id === topicId)
+        if (topic) {
+          state.currentTopic = topic
+        }
+      }
+    },
+    
+    hideTopicDetail(state) {
+      state.showTopicDetail = false
+      state.currentTopic = null
+    },
+    
+    appendTopicReply(state, { topicId, reply }) {
+      const topic = state.topics.find(t => t.id === topicId)
+      if (topic) {
+        if (!topic.replies) topic.replies = []
+        topic.replies.push(reply)
+      }
+    },
+    
+    resetUnreadCommunity(state) {
+      state.unreadCommunityCount = 0
+    },
+    
+    resetUnreadTopics(state) {
+      state.unreadTopicsCount = 0
+    },
+    
+    appendMentionedMessage(state, message) {
+      state.mentionedMessages.push(message)
+      state.showMentionNotification = true
+      state.currentMention = message
+    },
+    
+    hideMentionNotification(state) {
+      state.showMentionNotification = false
+    },
+    
+    clearMentionedMessages(state) {
+      state.mentionedMessages = []
     }
   },
   actions: {
@@ -229,6 +354,80 @@ const store = new Vuex.Store({
     },
     updateUserInfo({state}, userInfo) {
       state.client.updateUserInfo(userInfo)
+    },
+    
+    sendCommunityMsg({state}, content) {
+      let msgId = guid(),
+        message = {
+          id: msgId,
+          from: state.me.loginName,
+          fromName: state.me.name || state.me.loginName,
+          fromImg: state.me.img,
+          content,
+          self: true,
+          date: new Date(),
+          type: 'community'
+        }
+
+      state.communityMessages.push(message)
+      state.communitySession.messages.push(message)
+      
+      let session = {}
+      copyProperties(session, state.communitySession)
+      session.messages = state.communitySession.messages
+      state.currentSession = session
+
+      state.client.sendCommunityMsg({
+        id: msgId,
+        'from': state.me.loginName,
+        content
+      })
+    },
+    
+    sendTopic({state}, { title, content }) {
+      state.client.sendTopic({
+        'from': state.me.loginName,
+        title,
+        content
+      })
+    },
+    
+    sendTopicReply({state}, { topicId, content }) {
+      let msgId = guid()
+      
+      let reply = {
+        id: msgId,
+        from: state.me.loginName,
+        fromName: state.me.name || state.me.loginName,
+        fromImg: state.me.img,
+        content,
+        self: true,
+        date: new Date()
+      }
+      
+      if (state.currentTopic && state.currentTopic.id === topicId) {
+        if (!state.currentTopic.replies) state.currentTopic.replies = []
+        state.currentTopic.replies.push(reply)
+      }
+      
+      state.client.sendTopicReply({
+        id: msgId,
+        'from': state.me.loginName,
+        topicId,
+        content
+      })
+    },
+    
+    getCommunityMessages({state}) {
+      state.client.getCommunityMessages()
+    },
+    
+    getTopics({state}) {
+      state.client.getTopics()
+    },
+    
+    getTopicDetail({state}, topicId) {
+      state.client.getTopicDetail(topicId)
     }
   }
 });
