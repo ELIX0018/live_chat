@@ -17,6 +17,14 @@ function registerEvent() {
   this.socket.on('receiveRead', onReceiveRead)
   this.socket.on('receiveBarrage', onReceiveBarrage)
   this.socket.on('userInfoUpdated', onUserInfoUpdated)
+  
+  this.socket.on('receiveCommunityMsg', onReceiveCommunityMsg)
+  this.socket.on('receiveTopic', onReceiveTopic)
+  this.socket.on('receiveTopicReply', onReceiveTopicReply)
+  this.socket.on('communityMessages', onCommunityMessages)
+  this.socket.on('topicsList', onTopicsList)
+  this.socket.on('topicDetail', onTopicDetail)
+  this.socket.on('receiveMention', onReceiveMention)
 }
 //注册回调事件（监听服务端推送事件）
 ChatClient.prototype.on = function (event, callback) {
@@ -60,6 +68,25 @@ export function ChatClient({host, port}) {
   }
   this.updateUserInfo = function (param) {
     this.socket.emit('updateUserInfo', param)
+  }
+  
+  this.sendCommunityMsg = function (param) {
+    this.socket.emit('sendCommunityMsg', param)
+  }
+  this.sendTopic = function (param) {
+    this.socket.emit('sendTopic', param)
+  }
+  this.sendTopicReply = function (param) {
+    this.socket.emit('sendTopicReply', param)
+  }
+  this.getCommunityMessages = function () {
+    this.socket.emit('getCommunityMessages')
+  }
+  this.getTopics = function () {
+    this.socket.emit('getTopics')
+  }
+  this.getTopicDetail = function (topicId) {
+    this.socket.emit('getTopicDetail', { topicId })
   }
 }
 
@@ -175,4 +202,52 @@ function onUserInfoUpdated({user, isSelf}) {
   } else {
     store.commit('refreshUser', user)
   }
+}
+
+function onReceiveCommunityMsg(message) {
+  if (message.from !== store.state.me.loginName) {
+    message.self = false
+    store.commit('appendCommunityMessage', message)
+  }
+}
+
+function onReceiveTopic(topic) {
+  if (topic.from !== store.state.me.loginName) {
+    store.commit('appendTopic', topic)
+  }
+}
+
+function onReceiveTopicReply(reply) {
+  if (reply.from !== store.state.me.loginName) {
+    reply.self = false
+    store.commit('appendTopicReply', { 
+      topicId: reply.topicId, 
+      reply: reply 
+    })
+  }
+}
+
+function onCommunityMessages(messages) {
+  if (messages && messages.length > 0) {
+    messages.forEach(msg => {
+      if (msg.from === store.state.me.loginName) {
+        msg.self = true
+      } else {
+        msg.self = false
+      }
+    })
+  }
+  store.commit('setCommunityMessages', messages)
+}
+
+function onTopicsList(topics) {
+  store.commit('setTopics', topics)
+}
+
+function onTopicDetail(topic) {
+  store.commit('setCurrentTopic', topic)
+}
+
+function onReceiveMention(message) {
+  store.commit('appendMentionedMessage', message)
 }

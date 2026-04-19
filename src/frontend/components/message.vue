@@ -1,11 +1,10 @@
 <script>
-  import {mapGetters, mapMutations} from 'vuex'
+  import {mapGetters, mapMutations, mapActions} from 'vuex'
   export default {
     computed: {
-      ...mapGetters(['me', 'currentSession', 'users'])
+      ...mapGetters(['me', 'currentSession', 'users', 'isCurrentSessionCommunity', 'topics'])
     },
     filters: {
-      // 将日期过滤为 hour:minutes
       time (date) {
         if (typeof date === 'string') {
           date = new Date(date);
@@ -19,7 +18,6 @@
       }
     },
     directives: {
-      // 发送消息后滚动到底部
       'scroll-bottom': {
         componentUpdated(el){
           el.scrollTop = el.scrollHeight - el.clientHeight;
@@ -28,6 +26,7 @@
     },
     methods: {
       ...mapMutations(['showProfile']),
+      ...mapActions(['getTopics']),
       handleImageError(e) {
         e.target.style.display = 'none';
       },
@@ -39,17 +38,28 @@
         const linkPattern = /\$\{(https?:\/\/[^\s\}]+)\}/g;
         formattedContent = formattedContent.replace(linkPattern, '<a href="$1" target="_blank" class="message-link">$1</a>');
         
+        const mentionPattern = /@(\w+)/g;
+        formattedContent = formattedContent.replace(mentionPattern, '<span class="mention-tag">@$1</span>');
+        
         return formattedContent;
       },
       findUserByLoginName(loginName) {
         return this.users.find(u => u.loginName === loginName)
       },
-      onClickAvatar(isSelf) {
+      onClickAvatar(isSelf, item) {
         if (isSelf) {
           this.showProfile({
             user: this.me,
             isEditing: true
           })
+        } else if (item && item.from) {
+          const otherUser = this.findUserByLoginName(item.from)
+          if (otherUser) {
+            this.showProfile({
+              user: otherUser,
+              isEditing: false
+            })
+          }
         } else {
           const otherUser = this.findUserByLoginName(this.currentSession.loginName)
           this.showProfile({
@@ -57,7 +67,28 @@
             isEditing: false
           })
         }
+      },
+      getMessageAvatar(item) {
+        if (this.isCurrentSessionCommunity) {
+          return item.self ? this.me.img : (item.fromImg || '/static/images/2.png')
+        }
+        return item.self ? this.me.img : this.currentSession.img
+      },
+      getMessageSenderName(item) {
+        if (this.isCurrentSessionCommunity && !item.self) {
+          return item.fromName || item.from
+        }
+        return ''
+      },
+      isTopicMessage(item) {
+        return item.type === 'topic'
+      },
+      onClickTopic(topicId) {
+        this.$store.commit('showTopicDetail', topicId)
       }
+    },
+    mounted() {
+      this.getTopics()
     }
   }
 </script>
@@ -69,16 +100,40 @@
         <p class="time">
           <span>{{ item.date | time}}</span>
         </p>
-        <div class="main" :class="{ self: item.self }">
+        
+        <div v-if="isTopicMessage(item)" class="topic-card" @click="onClickTopic(item.id)">
+          <div class="topic-header">
+            <img 
+              class="avatar" 
+              width="24" 
+              height="24" 
+              :src="item.self ? me.img : item.fromImg"
+            />
+            <span class="topic-sender">{{ item.fromName || item.from }}</span>
+            <span class="topic-badge">主题</span>
+          </div>
+          <div class="topic-title">{{ item.title }}</div>
+          <div class="topic-content" v-html="formatContent(item.content)"></div>
+          <div class="topic-footer">
+            <span class="reply-count">{{ item.replyCount || 0 }} 条回复</span>
+          </div>
+        </div>
+        
+        <div v-else class="main" :class="{ self: item.self, 'community-message': isCurrentSessionCommunity }">
           <img 
             class="avatar" 
             width="30" 
             height="30" 
-            :src="item.self ? me.img : currentSession.img"
-            @click="onClickAvatar(item.self)"
+            :src="getMessageAvatar(item)"
+            @click="onClickAvatar(item.self, item)"
           />
-          <div class="text" v-html="formatContent(item.content)"></div>
-          <div v-if="item.self" class="read-text">{{ item.read | readFilter}} </div>
+          <div class="message-content-wrapper">
+            <div v-if="isCurrentSessionCommunity && !item.self" class="sender-name">
+              {{ getMessageSenderName(item) }}
+            </div>
+            <div class="text" v-html="formatContent(item.content)"></div>
+          </div>
+          <div v-if="item.self && !isCurrentSessionCommunity" class="read-text">{{ item.read | readFilter}} </div>
         </div>
       </li>
     </ul>
@@ -160,6 +215,14 @@
         margin: 5px 0;
         object-fit: contain;
       }
+      
+      .mention-tag {
+        color: #19beaa;
+        font-weight: bold;
+        background-color: rgba(25, 190, 170, 0.1);
+        padding: 1px 3px;
+        border-radius: 3px;
+      }
     }
 
     .read-text {
@@ -193,6 +256,101 @@
           left: 100%;
           border-right-color: transparent;
           border-left-color: #b2e281;
+        }
+      }
+    }
+    
+    .community-message {
+      .message-content-wrapper {
+        display: inline-block;
+        text-align: left;
+      }
+      
+      .sender-name {
+        font-size: 11px;
+        color: #888;
+        margin-bottom: 2px;
+        padding-left: 4px;
+      }
+    }
+    
+    .topic-card {
+      background-color: #fff;
+      border-radius: 8px;
+      padding: 12px;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      transition: all 0.2s;
+      border: 1px solid #e0e0e0;
+      
+      &:hover {
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        border-color: #19beaa;
+      }
+      
+      .topic-header {
+        display: flex;
+        align-items: center;
+        margin-bottom: 8px;
+        
+        .avatar {
+          width: 24px;
+          height: 24px;
+          margin: 0 8px 0 0;
+          float: none;
+          
+          &:hover {
+            transform: none;
+          }
+        }
+        
+        .topic-sender {
+          font-size: 12px;
+          color: #666;
+          margin-right: 8px;
+        }
+        
+        .topic-badge {
+          font-size: 10px;
+          padding: 2px 6px;
+          background-color: #19beaa;
+          color: #fff;
+          border-radius: 3px;
+        }
+      }
+      
+      .topic-title {
+        font-size: 14px;
+        font-weight: bold;
+        color: #333;
+        margin-bottom: 6px;
+      }
+      
+      .topic-content {
+        font-size: 12px;
+        color: #666;
+        line-height: 1.6;
+        max-height: 60px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        
+        .mention-tag {
+          color: #19beaa;
+          font-weight: bold;
+          background-color: rgba(25, 190, 170, 0.1);
+          padding: 1px 3px;
+          border-radius: 3px;
+        }
+      }
+      
+      .topic-footer {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #f0f0f0;
+        
+        .reply-count {
+          font-size: 11px;
+          color: #999;
         }
       }
     }
